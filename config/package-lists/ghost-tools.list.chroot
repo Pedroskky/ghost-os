@@ -1,0 +1,14 @@
+# Interfaz Gráfica Ligera
+xfce4 xfce4-terminal i3-wm lightdm xinit
+
+# Redes y Reconocimiento
+nmap wireshark tcpdump bettercap net-tools curl wget iproute2
+
+# Explotación y Web (Ataque)
+metasploit-framework sqlmap ffuf john hydra exploitdb
+
+# Defensa y Forense (Blue Team)
+autopsy volatility3 chkrootkit suricata
+
+# Utilidades y Grabación (Para tus videos)
+obs-studio vlc mousepad htop git
