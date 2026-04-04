@@ -1,3 +1,6 @@
+
+<img width="1184" height="864" alt="Logo GHOST" src="https://github.com/user-attachments/assets/6be024ee-3130-4467-a58c-67323d7d2485" />
+
 # 👻 Ghost OS (Purple Team Edition)
 
 ![Debian Base](https://img.shields.io/badge/Based%20on-Debian-A81D33?style=for-the-badge&logo=debian)
