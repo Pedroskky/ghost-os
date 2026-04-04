@@ -1,5 +1,5 @@
 
-<img width="1184" height="864" alt="Logo GHOST" src="https://github.com/user-attachments/assets/6be024ee-3130-4467-a58c-67323d7d2485" />
+<img width="585" height="427" alt="Logo_GHOST-removebg-preview" src="https://github.com/user-attachments/assets/c7a02d28-9070-4135-99b7-594316601468" />
 
 # 👻 Ghost OS (Purple Team Edition)
 
