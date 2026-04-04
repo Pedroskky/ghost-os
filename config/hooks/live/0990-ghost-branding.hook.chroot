@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+# Reemplazar el logo del menú de aplicaciones de XFCE si existe
+if [ -f /usr/share/icons/hicolor/scalable/apps/kali-menu.svg ]; then
+    cp /usr/share/images/desktop-base/login-logo.png /usr/share/icons/hicolor/scalable/apps/kali-menu.png
+fi
+
+# Eliminar el splash de Debian de la carga
+rm -f /usr/share/images/desktop-base/debian-logos.png

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Exec=/etc/skel/.desktop-init.sh
+Hidden=false
+NoDisplay=false
+X-GNOME-Autostart-enabled=true
+Name=GhostWallpaper
