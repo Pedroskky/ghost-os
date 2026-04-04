@@ -1,0 +1,30 @@
+#!/bin/sh
+set -e
+
+# Nuestra imagen fuente
+GHOST_SOURCE="/usr/share/images/desktop-base/default.png"
+
+# Rutas donde Kali esconde sus fondos por defecto
+KALI_TARGETS="
+/usr/share/backgrounds/kali-16x9/default
+/usr/share/backgrounds/kali/kali-default.png
+/usr/share/images/desktop-base/kali-wallpaper_16x9.png
+/usr/share/images/desktop-base/desktop-background
+"
+
+echo "👻 Iniciando fase 'Exorcismo' para Ghost OS v1.3..."
+
+# Si nuestra imagen no está, el build fallará para avisarnos
+if [ ! -f "$GHOST_SOURCE" ]; then
+    echo "ERROR: No se encontró la imagen en $GHOST_SOURCE"
+    exit 1
+fi
+
+# Sobrescribir TODO lo que huela a Kali
+for TARGET in $KALI_TARGETS; do
+    echo "Reemplazando: $TARGET"
+    mkdir -p $(dirname "$TARGET")
+    cp -f "$GHOST_SOURCE" "$TARGET"
+done
+
+echo "👻 El escritorio ahora es territorio Ghost."
