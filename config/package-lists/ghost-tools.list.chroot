@@ -1,20 +1,13 @@
-# Kernel y Sistema Base (VITAL para el arranque)
-linux-image-amd64
-live-boot
-live-config
-live-config-systemd
-
-# Entorno y Ventanas
+# --- SISTEMA BASE Y NAVEGACIÓN ---
+linux-image-amd64 live-boot live-config live-config-systemd
 xfce4 xfce4-terminal i3-wm lightdm xinit
+firefox-esr gufw
 
-# Redes y Reconocimiento
-nmap wireshark tcpdump bettercap net-tools curl wget iproute2
+# --- CLOUD, CONTAINERS & DEVOPS ---
+docker.io docker-compose terraform trivy
 
-# Explotación y Web (Ataque)
-metasploit-framework sqlmap ffuf john hydra exploitdb
+# --- REDES Y ARSENAL PENTESTING ---
+nmap wireshark bettercap metasploit-framework sqlmap ffuf
 
-# Defensa y Forense (Blue Team)
-autopsy chkrootkit suricata
-
-# Utilidades y Grabación
-obs-studio vlc mousepad htop git
+# --- UTILIDADES ---
+vlc mousepad htop git curl wget

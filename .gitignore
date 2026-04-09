@@ -1,0 +1,6 @@
+*.iso
+.build/
+chroot/
+binary/
+cache/
+*.deb
