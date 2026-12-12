@@ -1,13 +1,23 @@
-# --- SISTEMA BASE Y NAVEGACIÓN ---
+# --- SISTEMA BASE Y NAVEGACION ---
 linux-image-amd64 live-boot live-config live-config-systemd
 xfce4 xfce4-terminal i3-wm lightdm xinit
 firefox-esr gufw
+
+# --- GHOST INTELLIGENCE (IA integrada; backend local: Ollama) ---
+python3
 
 # --- CLOUD, CONTAINERS & DEVOPS ---
 docker.io docker-compose terraform trivy
 
 # --- REDES Y ARSENAL PENTESTING ---
-nmap wireshark bettercap metasploit-framework sqlmap ffuf
+nmap wireshark tcpdump bettercap metasploit-framework sqlmap ffuf
+hydra john
+
+# --- DEFENSA Y FORENSE (BLUE TEAM) ---
+suricata chkrootkit autopsy
+
+# --- CREADORES ---
+obs-studio
 
 # --- UTILIDADES ---
 vlc mousepad htop git curl wget

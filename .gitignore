@@ -1,6 +1,20 @@
-*.iso
-.build/
+# Artefactos de construccion de live-build (no versionar)
+build/
 chroot/
-binary/
 cache/
-*.deb
+binary/
+local/
+chroot.files
+chroot.packages.*
+binary.modified_timestamps
+live-image-*
+
+# Imagenes y salidas de build
+*.iso
+*.img
+*.log
+*.tmp
+
+# Editor / sistema
+*.swp
+.DS_Store
