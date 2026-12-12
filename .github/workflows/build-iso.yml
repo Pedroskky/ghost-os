@@ -1,0 +1,166 @@
+name: Build ISO
+
+# Builds the Ghost OS live image with Debian live-build and publishes it
+# to GitHub Releases when a v* tag is pushed.
+# Manual runs (workflow_dispatch) build and upload a workflow artifact only.
+
+run-name: Build Ghost OS ISO - ${{ github.ref_name }}
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-iso-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: live-build amd64
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h /
+
+      - name: Install live-build
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y live-build debootstrap debian-archive-keyring
+          lb --version
+
+      - name: Generate build config
+        run: |
+          if [ -f auto/config ]; then
+            echo "auto/config found: running lb config"
+            sudo lb config
+          else
+            echo "No auto/config: using the committed config/ directory as-is"
+          fi
+
+      - name: Build image (lb build)
+        run: |
+          set -o pipefail
+          sudo lb build 2>&1 | tee build.log
+
+      - name: Collect, rename and hash ISO
+        id: iso
+        run: |
+          set -euo pipefail
+          ISO="$(ls -1 *.iso 2>/dev/null | head -n1 || true)"
+          if [ -z "$ISO" ]; then
+            echo "::error::lb build did not produce an ISO"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          fi
+          NAME="ghost-os-${VERSION}-amd64.iso"
+          mv "$ISO" "$NAME"
+          sha256sum "$NAME" > "$NAME.sha256"
+          SIZE_MB="$(du -m "$NAME" | cut -f1)"
+          if [ "$SIZE_MB" -ge 2048 ]; then OVERSIZED=true; else OVERSIZED=false; fi
+          {
+            echo "name=$NAME"
+            echo "size_mb=$SIZE_MB"
+            echo "oversized=$OVERSIZED"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Ghost OS build result"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| ISO | \`$NAME\` |"
+            echo "| Size | $SIZE_MB MB |"
+            echo "| SHA256 | \`$(cut -d' ' -f1 "$NAME.sha256")\` |"
+            echo "| Split release (>2 GiB) | $OVERSIZED |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -lh "$NAME"
+
+      - name: Split ISO (release assets are capped at 2 GiB)
+        if: steps.iso.outputs.oversized == 'true'
+        run: |
+          set -euo pipefail
+          split -b 1900M -d "${{ steps.iso.outputs.name }}" "${{ steps.iso.outputs.name }}.part-"
+
+      - name: Upload ISO as workflow artifact
+        if: always() && steps.iso.outputs.name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.iso.outputs.name }}
+          path: |
+            ${{ steps.iso.outputs.name }}
+            ${{ steps.iso.outputs.name }}.sha256
+          retention-days: 7
+          compression-level: 0
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag' && steps.iso.outputs.name != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISO_NAME: ${{ steps.iso.outputs.name }}
+          OVERSIZED: ${{ steps.iso.outputs.oversized }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Ghost OS $GITHUB_REF_NAME"
+            echo ""
+            echo "Debian-based live image (amd64) built automatically by GitHub Actions"
+            echo "from commit \`$GITHUB_SHA\`."
+            echo ""
+            echo "### Verify checksum"
+            echo ""
+            echo '```bash'
+            echo "sha256sum -c $ISO_NAME.sha256"
+            echo '```'
+            if [ "$OVERSIZED" = "true" ]; then
+              echo ""
+              echo "### Reassemble split image"
+              echo ""
+              echo "The ISO exceeds GitHub's 2 GiB per-file release limit and is published in parts. Rebuild it with:"
+              echo ""
+              echo '```bash'
+              echo "cat $ISO_NAME.part-* > $ISO_NAME"
+              echo "sha256sum -c $ISO_NAME.sha256"
+              echo '```'
+            fi
+          } > release-notes.md
+          if [ "$OVERSIZED" = "true" ]; then
+            FILES=("$ISO_NAME".part-* "$ISO_NAME.sha256")
+          else
+            FILES=("$ISO_NAME" "$ISO_NAME.sha256")
+          fi
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Ghost OS $GITHUB_REF_NAME" \
+            --notes-file release-notes.md \
+            "${FILES[@]}"
+
+      - name: Dump build log tail on failure
+        if: failure()
+        run: |
+          {
+            echo "### Build failed - last 300 lines of build.log"
+            echo '```'
+            tail -n 300 build.log 2>/dev/null || echo "(no build.log produced)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
