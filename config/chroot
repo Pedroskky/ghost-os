@@ -24,10 +24,13 @@ LB_LINUX_FLAVOURS_WITH_ARCH="amd64"
 # Set kernel packages to use
 LB_LINUX_PACKAGES="linux-image"
 
-# Enable security updates
-LB_SECURITY="true"
+# Disable security archive entries in sources.list.
+# security.debian.org has no suite for Debian testing: the "testing/updates"
+# layout only exists for stable releases, and the /debian-security path prefix
+# would also be required. For testing, security fixes migrate from unstable.
+LB_SECURITY="false"
 
-# Enable updates updates
+# Enable updates archive
 LB_UPDATES="true"
 
 # Enable backports updates
