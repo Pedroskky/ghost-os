@@ -1,0 +1,13 @@
+{
+  "backend": "local",
+  "language": "es",
+  "local": {
+    "base_url": "http://localhost:11434",
+    "model": "llama3.2"
+  },
+  "cloud": {
+    "base_url": "https://api.openai.com/v1",
+    "model": "gpt-4o-mini",
+    "api_key": ""
+  }
+}
