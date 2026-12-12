@@ -1,0 +1,463 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Ghost Intelligence (ghost-ai) - Asistente IA de ciberseguridad para Ghost OS.
+
+Herramienta de linea de comandos que integra un modelo de lenguaje en el
+flujo de trabajo del auditor: interpretar salidas de reconocimiento,
+analizar logs, redactar reportes y resolver dudas tecnicas.
+
+Filosofia:
+  * Privacy-first: por defecto usa un modelo LOCAL (Ollama). Los datos de
+    la auditoria nunca salen del equipo. Ideal para trabajos bajo NDA.
+  * Sin dependencias externas: solo biblioteca estandar de Python 3.
+  * Modo nube opcional: compatible con cualquier API estilo OpenAI.
+
+Uso rapido:
+  ghost-ai setup                                  # configurar backend
+  ghost-ai ask "que riesgos ves" --mode recon --file nmap.txt
+  sudo nmap -sV objetivo | ghost-ai explain       # explicar una salida
+  ghost-ai report < notas.txt > reporte.md        # redactar reporte
+  ghost-ai modes                                  # listar especialidades
+  ghost-ai doctor                                 # diagnostico del entorno
+
+Licencia: MIT - Ghost OS / Cibertech-AI
+"""
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+VERSION = "1.0.0"
+
+CONFIG_DIR = os.path.expanduser("~/.config/ghost-ai")
+CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
+PROMPTS_DIR = os.environ.get(
+    "GHOST_AI_PROMPTS", "/usr/local/share/ghost-ai/prompts"
+)
+
+DEFAULT_CONFIG = {
+    "backend": "local",
+    "language": "es",
+    "local": {
+        "base_url": "http://localhost:11434",
+        "model": "llama3.2",
+    },
+    "cloud": {
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-4o-mini",
+        "api_key": "",
+    },
+}
+
+MODES = {
+    "general": "Consultas generales de ciberseguridad",
+    "recon": "Analisis de reconocimiento (nmap, wireshark, whatweb)",
+    "web": "Auditoria web (ffuf, sqlmap, burp, cabeceras HTTP)",
+    "forensics": "Forense y Blue Team (logs, suricata, IOCs)",
+    "report": "Redaccion de reportes ejecutivos de auditoria",
+}
+
+FALLBACK_PROMPT = (
+    "Eres Ghost Intelligence, el asistente de ciberseguridad integrado en "
+    "Ghost OS. Tu modo actual es '%s'. Responde en el idioma del usuario "
+    "(por defecto espanol), de forma tecnica, precisa y directa. Tu trabajo "
+    "es solo educativo y para auditorias autorizadas."
+)
+
+USE_COLOR = sys.stdout.isatty()
+
+
+def paint(code, text):
+    """Aplica color ANSI solo si la salida es una terminal."""
+    if USE_COLOR:
+        return "\033[%sm%s\033[0m" % (code, text)
+    return text
+
+
+def bold(text):
+    return paint("1", text)
+
+
+def dim(text):
+    return paint("2", text)
+
+
+def green(text):
+    return paint("32", text)
+
+
+def yellow(text):
+    return paint("33", text)
+
+
+def red(text):
+    return paint("31", text)
+
+
+def banner():
+    print(dim("=" * 62))
+    print(
+        bold("GHOST INTELLIGENCE")
+        + dim(" v%s - Asistente IA de Ghost OS (Purple Team)" % VERSION)
+    )
+    print(dim("=" * 62))
+
+
+# ----------------------------------------------------------------- config --
+
+def load_config():
+    """Carga la configuracion; las variables de entorno tienen prioridad."""
+    cfg = json.loads(json.dumps(DEFAULT_CONFIG))
+    if os.path.exists(CONFIG_FILE):
+        try:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as handle:
+                user_cfg = json.load(handle)
+            for key, value in user_cfg.items():
+                cfg[key] = value
+        except (OSError, ValueError) as err:
+            print(red("[!] Config ilegible (%s); usando valores por defecto." % err))
+
+    env_backend = os.environ.get("GHOST_AI_BACKEND")
+    if env_backend in ("local", "cloud"):
+        cfg["backend"] = env_backend
+    if os.environ.get("GHOST_AI_MODEL"):
+        cfg[cfg["backend"]]["model"] = os.environ["GHOST_AI_MODEL"]
+    if os.environ.get("GHOST_AI_BASE_URL"):
+        cfg[cfg["backend"]]["base_url"] = os.environ["GHOST_AI_BASE_URL"]
+    if os.environ.get("GHOST_AI_API_KEY"):
+        cfg["cloud"]["api_key"] = os.environ["GHOST_AI_API_KEY"]
+    return cfg
+
+
+def save_config(cfg):
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    with open(CONFIG_FILE, "w", encoding="utf-8") as handle:
+        json.dump(cfg, handle, indent=2, ensure_ascii=False)
+    os.chmod(CONFIG_FILE, 0o600)
+
+
+# ---------------------------------------------------------------- prompts --
+
+def load_prompt(mode):
+    """Carga el system prompt de la especialidad indicada."""
+    path = os.path.join(PROMPTS_DIR, "%s.md" % mode)
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as handle:
+            content = handle.read().strip()
+        if content:
+            return content
+    return FALLBACK_PROMPT % (MODES.get(mode, mode),)
+
+
+# ------------------------------------------------------------------- red --
+
+def http_post_json(url, payload, headers=None, timeout=240):
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(url, data=data, method="POST")
+    request.add_header("Content-Type", "application/json")
+    for key, value in (headers or {}).items():
+        request.add_header(key, value)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def http_get_json(url, headers=None, timeout=6):
+    request = urllib.request.Request(url)
+    for key, value in (headers or {}).items():
+        request.add_header(key, value)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def call_backend(cfg, messages):
+    """Envia la conversacion al backend activo y devuelve el texto."""
+    backend = cfg["backend"]
+    section = cfg[backend]
+
+    if backend == "local":
+        url = section["base_url"].rstrip("/") + "/api/chat"
+        payload = {
+            "model": section["model"],
+            "messages": messages,
+            "stream": False,
+        }
+        data = http_post_json(url, payload)
+        return data.get("message", {}).get("content", "").strip()
+
+    api_key = section.get("api_key", "")
+    if not api_key:
+        raise SystemExit(
+            red("[!] Modo nube sin API key. Ejecuta 'ghost-ai setup' o exporta GHOST_AI_API_KEY.")
+        )
+    url = section["base_url"].rstrip("/") + "/chat/completions"
+    headers = {"Authorization": "Bearer " + api_key}
+    payload = {
+        "model": section["model"],
+        "messages": messages,
+        "temperature": 0.3,
+    }
+    data = http_post_json(url, payload, headers=headers)
+    return data["choices"][0]["message"]["content"].strip()
+
+
+def privacy_notice(cfg):
+    if cfg["backend"] == "cloud":
+        print(yellow("[privacidad] Modo NUBE activo: los datos enviados salen de tu equipo."))
+        print(yellow("             Para auditorias bajo NDA: 'ghost-ai setup' y elige LOCAL."))
+
+
+def chat(cfg, mode, user_content):
+    """Consulta de una sola ronda: system prompt + usuario."""
+    messages = [
+        {"role": "system", "content": load_prompt(mode)},
+        {"role": "user", "content": user_content},
+    ]
+    section = cfg[cfg["backend"]]
+    print(dim("[*] Backend: %s | Modelo: %s | Modo: %s" %
+              (cfg["backend"], section["model"], mode)))
+    print(dim("[*] Pensando... (Ctrl+C para cancelar)"))
+    try:
+        answer = call_backend(cfg, messages)
+    except KeyboardInterrupt:
+        print("\n" + yellow("[!] Cancelado por el usuario."))
+        return
+    except urllib.error.HTTPError as err:
+        body = ""
+        try:
+            body = err.read().decode("utf-8", errors="replace")[:400]
+        except Exception:
+            pass
+        print(red("[!] Error HTTP %s del backend." % err.code))
+        if body:
+            print(red(body))
+        return
+    except urllib.error.URLError as err:
+        if cfg["backend"] == "local":
+            print(red("[!] No se pudo conectar con Ollama en %s" % cfg["local"]["base_url"]))
+            print(red("    ¿Esta corriendo? Ejecuta: 'ollama serve' y prueba de nuevo."))
+            print(red("    ¿Modelo descargado? Ejecuta: 'ollama pull %s'" % cfg["local"]["model"]))
+        else:
+            print(red("[!] Error de conexion con el backend en la nube: %s" % err.reason))
+        return
+    print("")
+    print(answer)
+    print("")
+
+
+# ----------------------------------------------------------------- input --
+
+def read_input(path=None):
+    """Lee de un archivo, de stdin (pipe) o devuelve cadena vacia."""
+    if path:
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                return handle.read()
+        except OSError as err:
+            raise SystemExit(red("[!] No se pudo leer '%s': %s" % (path, err)))
+    if not sys.stdin.isatty():
+        return sys.stdin.read()
+    return ""
+
+
+# -------------------------------------------------------------- comandos --
+
+def cmd_setup(_args):
+    banner()
+    cfg = load_config()
+    print("Configuracion inicial de Ghost Intelligence.")
+    print(dim("Puedes cambiarla despues editando: " + CONFIG_FILE))
+    print("")
+    print("Backend disponible:")
+    print("  1) %s  - modelo LOCAL via Ollama (recomendado; los datos no salen del equipo)" % green("local"))
+    print("  2) %s  - API compatible con OpenAI (requiere internet y API key)" % yellow("cloud"))
+    choice = input("Elige backend [1/2] (actual: %s): " % cfg["backend"]).strip()
+    if choice == "1":
+        cfg["backend"] = "local"
+    elif choice == "2":
+        cfg["backend"] = "cloud"
+
+    if cfg["backend"] == "local":
+        base = input("URL de Ollama [%s]: " % cfg["local"]["base_url"]).strip()
+        if base:
+            cfg["local"]["base_url"] = base
+        model = input("Modelo a usar [%s]: " % cfg["local"]["model"]).strip()
+        if model:
+            cfg["local"]["model"] = model
+        print("")
+        print(dim("Si aun no tienes Ollama instalado:"))
+        print(dim("  curl -fsSL https://ollama.com/install.sh | sh"))
+        print(dim("  ollama pull " + cfg["local"]["model"]))
+    else:
+        base = input("URL base de la API [%s]: " % cfg["cloud"]["base_url"]).strip()
+        if base:
+            cfg["cloud"]["base_url"] = base
+        model = input("Modelo [%s]: " % cfg["cloud"]["model"]).strip()
+        if model:
+            cfg["cloud"]["model"] = model
+        api_key = input("API key: ").strip()
+        if api_key:
+            cfg["cloud"]["api_key"] = api_key
+        print(yellow("[privacidad] Los datos consultados en modo nube salen de tu equipo."))
+
+    save_config(cfg)
+    print("")
+    print(green("[OK] Configuracion guardada en %s" % CONFIG_FILE))
+    print(dim("Verifica el entorno con: ghost-ai doctor"))
+
+
+def cmd_ask(args):
+    cfg = load_config()
+    privacy_notice(cfg)
+    content = args.question
+    extra = read_input(args.file)
+    if extra:
+        content += "\n\n--- CONTEXTO / EVIDENCIA (%s) ---\n%s" % (args.file or "stdin", extra)
+    if not content.strip():
+        raise SystemExit(red("[!] No hay pregunta ni contexto. Usa 'ghost-ai ask "..."'."))
+    chat(cfg, args.mode, content)
+
+
+def cmd_explain(args):
+    cfg = load_config()
+    privacy_notice(cfg)
+    data = read_input(args.file)
+    if not data.strip():
+        raise SystemExit(
+            red("[!] No hay entrada. Pipedo la salida de una herramienta, ej.: nmap -sV obj | ghost-ai explain")
+        )
+    content = (
+        "Analiza la siguiente salida de una herramienta de seguridad. "
+        "Sigue la estructura de tu modo '%s'.\n\n%s" % (args.mode, data)
+    )
+    chat(cfg, args.mode, content)
+
+
+def cmd_report(args):
+    cfg = load_config()
+    privacy_notice(cfg)
+    data = read_input(args.file)
+    if not data.strip():
+        raise SystemExit(red("[!] Sin entrada para redactar. Ej.: ghost-ai report < notas.txt"))
+    language = "espanol" if args.lang == "es" else "ingles"
+    content = (
+        "Convierte las siguientes notas/hallazgos crudos en texto de reporte "
+        "profesional de auditoria, redactado en %s, siguiendo tu formato.\n\n%s"
+        % (language, data)
+    )
+    chat(cfg, "report", content)
+
+
+def cmd_modes(_args):
+    banner()
+    print("Especialidades disponibles (flag --mode):")
+    print("")
+    for name, description in MODES.items():
+        print("  " + bold("%-10s" % name) + description)
+    print("")
+    print(dim("Ejemplo: nmap -sV objetivo | ghost-ai explain --mode recon"))
+
+
+def cmd_doctor(_args):
+    banner()
+    ok = True
+
+    print("Entorno:")
+    print("  Python %s " % sys.version.split()[0] + green("[OK]"))
+    prompts_ok = os.path.isdir(PROMPTS_DIR) and bool(os.listdir(PROMPTS_DIR))
+    print(
+        "  Prompts en %s: %s"
+        % (PROMPTS_DIR, green("[OK]") if prompts_ok else yellow("[AVISO] usando prompt generico"))
+    )
+    print(
+        "  Config: %s"
+        % (green("[OK] " + CONFIG_FILE) if os.path.exists(CONFIG_FILE) else yellow("[FALTA] ejecuta 'ghost-ai setup'"))
+    )
+    print("")
+
+    cfg = load_config()
+    section = cfg[cfg["backend"]]
+    print("Backend activo: " + bold(cfg["backend"]))
+    try:
+        if cfg["backend"] == "local":
+            data = http_get_json(section["base_url"].rstrip("/") + "/api/tags")
+            models = [m.get("name", "") for m in data.get("models", [])]
+            print("  Ollama en %s: %s" % (section["base_url"], green("[OK]")))
+            if models:
+                print(dim("  Modelos instalados: " + ", ".join(models)))
+            match = any(m.split(":")[0] == section["model"] for m in models)
+            if match:
+                print("  Modelo '%s': %s" % (section["model"], green("[OK]")))
+            else:
+                print("  Modelo '%s': %s" % (section["model"], yellow("[FALTA] 'ollama pull %s'" % section["model"])))
+                ok = False
+        else:
+            headers = {}
+            if section.get("api_key"):
+                headers["Authorization"] = "Bearer " + section["api_key"]
+            http_get_json(section["base_url"].rstrip("/") + "/models", headers=headers)
+            print("  API en %s: %s" % (section["base_url"], green("[OK]")))
+    except urllib.error.HTTPError as err:
+        print(red("  El backend respondio HTTP %s%s" % (err.code, " (¿API key valida?)" if err.code in (401, 403) else "")))
+        ok = False
+    except urllib.error.URLError as err:
+        print(red("  Sin conexion con el backend (%s)." % err.reason))
+        if cfg["backend"] == "local":
+            print(dim("  ¿Ollama esta corriendo? Ejecuta: 'ollama serve'"))
+        ok = False
+    print("")
+    if ok:
+        print(green("[OK] Ghost Intelligence listo para trabajar."))
+    else:
+        print(yellow("[!] Corrige los avisos anteriores y vuelve a lanzar 'ghost-ai doctor'."))
+        sys.exit(1)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="ghost-ai",
+        description="Ghost Intelligence - Asistente IA de ciberseguridad de Ghost OS (privacy-first).",
+    )
+    parser.add_argument("--version", action="version", version="ghost-ai " + VERSION)
+    sub = parser.add_subparsers(dest="command")
+
+    sub.add_parser("setup", help="configurar backend (local Ollama o nube)").set_defaults(func=cmd_setup)
+
+    p_ask = sub.add_parser("ask", help="hacer una consulta con contexto opcional")
+    p_ask.add_argument("question", nargs="?", default="", help="pregunta o instruccion")
+    p_ask.add_argument("--mode", choices=sorted(MODES), default="general", help="especialidad")
+    p_ask.add_argument("--file", help="archivo de contexto/evidencia")
+    p_ask.set_defaults(func=cmd_ask)
+
+    p_exp = sub.add_parser("explain", help="explicar una salida pipeada (nmap, logs, etc.)")
+    p_exp.add_argument("--mode", choices=sorted(MODES), default="recon", help="especialidad")
+    p_exp.add_argument("--file", help="leer desde archivo en vez de stdin")
+    p_exp.set_defaults(func=cmd_explain)
+
+    p_rep = sub.add_parser("report", help="convertir notas crudas en texto de reporte")
+    p_rep.add_argument("--lang", choices=["es", "en"], default="es", help="idioma del reporte")
+    p_rep.add_argument("--file", help="leer desde archivo en vez de stdin")
+    p_rep.set_defaults(func=cmd_report)
+
+    sub.add_parser("modes", help="listar especialidades").set_defaults(func=cmd_modes)
+    sub.add_parser("doctor", help="diagnostico del entorno IA").set_defaults(func=cmd_doctor)
+
+    args = parser.parse_args()
+    if not getattr(args, "func", None):
+        banner()
+        parser.print_help()
+        print("")
+        print(dim("Empieza con: ghost-ai setup   y luego:   ghost-ai doctor"))
+        return
+    try:
+        args.func(args)
+    except KeyboardInterrupt:
+        print("\n" + yellow("[!] Cancelado."))
+        sys.exit(130)
+
+
+if __name__ == "__main__":
+    main()

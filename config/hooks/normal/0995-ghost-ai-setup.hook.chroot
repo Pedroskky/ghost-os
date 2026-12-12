@@ -1,0 +1,34 @@
+#!/bin/sh
+set -e
+
+# Ghost OS - Hook de instalacion de Ghost Intelligence (ghost-ai)
+# Se ejecuta en la etapa chroot del build de live-build.
+
+echo "Configurando Ghost Intelligence (ghost-ai)..."
+
+BIN=/usr/local/bin/ghost-ai
+PROMPTS=/usr/local/share/ghost-ai/prompts
+
+# Permisos correctos (git no siempre conserva el bit de ejecucion)
+chmod 755 "$BIN" 2>/dev/null || true
+find "$PROMPTS" -type f -exec chmod 644 {} \; 2>/dev/null || true
+
+# Chequeo de humo: el asistente debe poder responder a --version
+if python3 "$BIN" --version >/dev/null 2>&1; then
+    echo "   [OK] ghost-ai instalado: $(python3 "$BIN" --version)"
+else
+    echo "   [WARN] ghost-ai no respondio al chequeo de version" >&2
+    exit 1
+fi
+
+# La configuracion por defecto para nuevos usuarios viene de /etc/skel;
+# el usuario live de la sesion en vivo tambien debe tenerla.
+for HOME_DIR in /root /home/*; do
+    [ -d "$HOME_DIR" ] || continue
+    mkdir -p "$HOME_DIR/.config/ghost-ai"
+    if [ ! -f "$HOME_DIR/.config/ghost-ai/config.json" ] && [ -f /etc/skel/.config/ghost-ai/config.json ]; then
+        cp /etc/skel/.config/ghost-ai/config.json "$HOME_DIR/.config/ghost-ai/config.json"
+    fi
+done
+
+echo "Ghost Intelligence listo."

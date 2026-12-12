@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ghost Intelligence
+GenericName=Asistente IA de Ciberseguridad
+Comment=Consultas ofensivas/defensivas con IA local (Ollama) o en la nube
+Exec=xfce4-terminal -x bash -c "clear; ghost-ai --help; echo; exec bash"
+Icon=utilities-terminal
+Terminal=false
+Categories=System;Security;Utility;
+Keywords=pentest;ia;security;ghost;intelligence;

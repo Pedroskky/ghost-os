@@ -1,25 +1,69 @@
-
 <img width="585" height="427" alt="Logo_GHOST-removebg-preview" src="https://github.com/user-attachments/assets/c7a02d28-9070-4135-99b7-594316601468" />
 
 # 👻 Ghost OS (Purple Team Edition)
 
 ![Debian Base](https://img.shields.io/badge/Based%20on-Debian-A81D33?style=for-the-badge&logo=debian)
 ![Desktop](https://img.shields.io/badge/Desktop-XFCE%20%7C%20i3wm-4682B4?style=for-the-badge)
+![AI](https://img.shields.io/badge/AI-Ghost%20Intelligence-8A2BE2?style=for-the-badge)
 
-**Ghost OS** es una distribución de Linux ligera y optimizada, diseñada específicamente para entornos de ciberseguridad **Purple Team** (Red Team + Blue Team). 
+**Ghost OS** es una distribución de Linux ligera y optimizada, diseñada específicamente para entornos de ciberseguridad **Purple Team** (Red Team + Blue Team).
 
-Construida desde cero sobre una base mínima de Debian, Ghost OS integra las mejores herramientas para auditorías de red, seguridad ofensiva y respuesta ante incidentes, consumiendo la menor cantidad de recursos posibles.
+Construida desde cero sobre una base mínima de Debian, Ghost OS integra las mejores herramientas para auditorías de red, seguridad ofensiva y respuesta ante incidentes, consumiendo la menor cantidad de recursos posibles. Y es la **primera distro de pentesting con IA nativa y privacy-first**.
 
 ## 🚀 Características Principales
+* **IA Integrada (Privacy-first):** Asistente **Ghost Intelligence** (`ghost-ai`) con modelos locales vía Ollama. Los datos de tu auditoría nunca salen del equipo.
 * **Ligero y Rápido:** Entorno gráfico dual con XFCE y el gestor de ventanas i3wm.
 * **Arsenal Completo:** Herramientas preinstaladas de repositorios de Kali Linux y Debian.
+* **DevSecOps Ready:** Docker, Docker Compose, Terraform y Trivy preinstalados.
 * **Listo para Creadores:** Incluye OBS Studio preconfigurado para grabar auditorías o tutoriales.
 * **Live o Instalable:** Úsalo directamente desde un USB/VM en modo Live o instálalo permanentemente.
+
+## 🤖 Ghost Intelligence — la IA que vive en tu distro
+
+`ghost-ai` es el asistente de ciberseguridad de línea de comandos de Ghost OS, con una especialidad para cada fase de la auditoría:
+
+| Modo | Especialidad |
+|---|---|
+| `general` | Consultas técnicas de ciberseguridad |
+| `recon` | Interpretación de salidas de nmap, wireshark, whatweb |
+| `web` | Auditoría web (ffuf, sqlmap, burp, cabeceras HTTP) |
+| `forensics` | Análisis de logs, IOCs, mapeo a MITRE ATT&CK |
+| `report` | Redacción de reportes ejecutivos profesionales |
+
+### El gancho: privacidad radical
+Por defecto, Ghost Intelligence funciona contra un modelo **local** (Ollama). En una auditoría real, bajo NDA, los datos del cliente **nunca salen de tu máquina**. Es el diferenciador de Ghost OS frente a Kali y Parrot.
+
+### Ejemplos de uso
+```bash
+# Primer arranque: elige backend local (Ollama) o nube (API OpenAI-compatible)
+ghost-ai setup
+
+# ¿Qué dice realmente este escaneo?
+sudo nmap -sV -O objetivo | ghost-ai explain --mode recon
+
+# Consulta puntual con contexto desde un archivo
+ghost-ai ask "¿Qué riesgos ves aquí?" --mode recon --file scan.txt
+
+# Convierte notas crudas de la auditoría en texto de reporte ejecutivo
+ghost-ai report < mis-notas.txt > seccion-reporte.md
+
+# Diagnóstico del entorno IA
+ghost-ai doctor
+```
+
+### Activar el modelo local (recomendado)
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull llama3.2
+ghost-ai doctor
+```
 
 ## 🛠️ Herramientas Incluidas
 * **Redes y Reconocimiento:** Nmap, Wireshark, tcpdump, bettercap.
 * **Ataque (Red Team):** Metasploit Framework, SQLMap, FFUF, Hydra, John The Ripper.
 * **Defensa y Forense (Blue Team):** Autopsy, chkrootkit, Suricata.
+* **IA Integrada:** Ghost Intelligence (`ghost-ai`) + Ollama (opcional, 100% local).
+* **DevSecOps:** Docker, Docker Compose, Terraform, Trivy.
 
 ## ⚠️ Aviso Legal
 Ghost OS ha sido creado estrictamente para fines **EDUCATIVOS** y **AUDITORÍAS AUTORIZADAS**. El uso de estas herramientas para atacar infraestructuras sin consentimiento previo y por escrito es ilegal. El creador no se hace responsable del mal uso de este sistema.
@@ -36,4 +80,4 @@ Si Ghost OS te ha sido útil en tu aprendizaje o trabajo diario, considera apoya
 * **Binance Pay (Alias):** `Pedroskky26`
 
 ---
-*Desarrollado por [Pedroskky](https://github.com/Pedroskky)*
+*Desarrollado por [Pedroskky](https://github.com/Pedroskky) — Cibertech-AI*
