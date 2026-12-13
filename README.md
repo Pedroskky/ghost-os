@@ -5,6 +5,8 @@
 ![Debian Base](https://img.shields.io/badge/Based%20on-Debian-A81D33?style=for-the-badge&logo=debian)
 ![Desktop](https://img.shields.io/badge/Desktop-XFCE%20%7C%20i3wm-4682B4?style=for-the-badge)
 ![AI](https://img.shields.io/badge/AI-Ghost%20Intelligence-8A2BE2?style=for-the-badge)
+[![Build ISO](https://github.com/Pedroskky/ghost-os/actions/workflows/build-iso.yml/badge.svg)](https://github.com/Pedroskky/ghost-os/actions/workflows/build-iso.yml)
+![Latest Release](https://img.shields.io/github/v/release/Pedroskky/ghost-os?style=for-the-badge&color=8A2BE2)
 
 **Ghost OS** es una distribución de Linux ligera y optimizada, diseñada específicamente para entornos de ciberseguridad **Purple Team** (Red Team + Blue Team).
 
@@ -17,6 +19,41 @@ Construida desde cero sobre una base mínima de Debian, Ghost OS integra las mej
 * **DevSecOps Ready:** Docker, Docker Compose, Terraform y Trivy preinstalados.
 * **Listo para Creadores:** Incluye OBS Studio preconfigurado para grabar auditorías o tutoriales.
 * **Live o Instalable:** Úsalo directamente desde un USB/VM en modo Live o instálalo permanentemente.
+* **CI Automático:** Cada release se construye y publica automáticamente con GitHub Actions (live-build sobre Debian).
+
+## 📥 Descarga
+
+Descarga la última ISO estable desde [**Releases**](https://github.com/Pedroskky/ghost-os/releases/latest).
+
+> **v1.5.0** — `ghost-os-1.5.0-amd64.iso` (~2.2 GB). Como supera el límite de 2 GiB por archivo de GitHub, se publica dividida en partes.
+
+**Cómo unirla en un solo ISO** (Linux, WSL o Git Bash):
+
+1. Descarga los 3 archivos de la release: `ghost-os-1.5.0-amd64.iso.part-00`, `.part-01` y `.sha256`.
+2. Únelos y verifica la integridad:
+
+```bash
+cat ghost-os-1.5.0-amd64.iso.part-* > ghost-os-1.5.0-amd64.iso
+sha256sum -c ghost-os-1.5.0-amd64.iso.sha256   # debe responder: OK
+```
+
+**Grabar en USB booteable:**
+
+```bash
+sudo dd if=ghost-os-1.5.0-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync
+```
+
+> ⚠️ Sustituye `/dev/sdX` por tu USB real (`lsblk` para identificarlo). Se borra todo su contenido.
+
+### Requisitos de VM (VirtualBox / VMware / QEMU)
+
+| Recurso | Mínimo | Recomendado |
+|---|---|---|
+| RAM | 4 GB | 8 GB |
+| CPU | 2 vCPU | 4 vCPU (VT-x/AMD-V activado) |
+| Disco | 30 GB dinámico | 40 GB |
+| Red | NAT | NAT / Bridge (ghost-ai necesita red) |
+| Video | 128 MB | VMSVGA |
 
 ## 🤖 Ghost Intelligence — la IA que vive en tu distro
 
