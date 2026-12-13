@@ -25,13 +25,15 @@ Licencia: MIT - Ghost OS / Cibertech-AI
 """
 
 import argparse
+import http.client
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 
 CONFIG_DIR = os.path.expanduser("~/.config/ghost-ai")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
@@ -69,6 +71,17 @@ FALLBACK_PROMPT = (
 )
 
 USE_COLOR = sys.stdout.isatty()
+
+# Cualquier fallo de red que puede dejar caer una conexion con Ollama:
+# URLError (conexion rechazada, DNS), http.client.HTTPException (el server
+# cierra la conexion sin responder, p.ej. mientras carga el modelo o si
+# systemd lo reinicia), TimeoutError y OSError (sockets en general).
+CONN_ERRORS = (
+    urllib.error.URLError,
+    http.client.HTTPException,
+    TimeoutError,
+    OSError,
+)
 
 
 def paint(code, text):
@@ -220,29 +233,43 @@ def chat(cfg, mode, user_content):
     print(dim("[*] Backend: %s | Modelo: %s | Modo: %s" %
               (cfg["backend"], section["model"], mode)))
     print(dim("[*] Pensando... (Ctrl+C para cancelar)"))
-    try:
-        answer = call_backend(cfg, messages)
-    except KeyboardInterrupt:
-        print("\n" + yellow("[!] Cancelado por el usuario."))
-        return
-    except urllib.error.HTTPError as err:
-        body = ""
+
+    # La primera peticion fuerza la carga del modelo en RAM y puede
+    # coincidir con un reinicio del servicio; reintentamos una vez
+    # antes de rendirnos (ollama se relanza en ~5 s con Restart=on-failure).
+    attempts = 2 if cfg["backend"] == "local" else 1
+    answer = None
+    for attempt in range(1, attempts + 1):
         try:
-            body = err.read().decode("utf-8", errors="replace")[:400]
-        except Exception:
-            pass
-        print(red("[!] Error HTTP %s del backend." % err.code))
-        if body:
-            print(red(body))
-        return
-    except urllib.error.URLError as err:
-        if cfg["backend"] == "local":
-            print(red("[!] No se pudo conectar con Ollama en %s" % cfg["local"]["base_url"]))
-            print(red("    ¿Esta corriendo? Ejecuta: 'ollama serve' y prueba de nuevo."))
-            print(red("    ¿Modelo descargado? Ejecuta: 'ollama pull %s'" % cfg["local"]["model"]))
-        else:
-            print(red("[!] Error de conexion con el backend en la nube: %s" % err.reason))
-        return
+            answer = call_backend(cfg, messages)
+            break
+        except KeyboardInterrupt:
+            print("\n" + yellow("[!] Cancelado por el usuario."))
+            return
+        except urllib.error.HTTPError as err:
+            body = ""
+            try:
+                body = err.read().decode("utf-8", errors="replace")[:400]
+            except Exception:
+                pass
+            print(red("[!] Error HTTP %s del backend." % err.code))
+            if body:
+                print(red(body))
+            return
+        except CONN_ERRORS as err:
+            reason = getattr(err, "reason", err)
+            if attempt < attempts:
+                print(yellow("[*] Ollama no respondio (%s); reintentando en 6 s..." % reason))
+                time.sleep(6)
+                continue
+            if cfg["backend"] == "local":
+                print(red("[!] No se pudo completar la consulta con Ollama (%s)." % reason))
+                print(red("    Estado del servicio: systemctl status ollama --no-pager"))
+                print(red("    ¿RAM suficiente? El modelo pide ~2 GB libres: free -h"))
+                print(red("    Prueba manual: 'ollama serve' en otra terminal y reintenta."))
+            else:
+                print(red("[!] Error de conexion con el backend en la nube: %s" % reason))
+            return
     print("")
     print(answer)
     print("")
@@ -327,7 +354,7 @@ def cmd_explain(args):
     data = read_input(args.file)
     if not data.strip():
         raise SystemExit(
-            red("[!] No hay entrada. Pipedo la salida de una herramienta, ej.: nmap -sV obj | ghost-ai explain")
+            red("[!] No hay entrada. Pipea la salida de una herramienta, ej.: nmap -sV obj | ghost-ai explain")
         )
     content = (
         "Analiza la siguiente salida de una herramienta de seguridad. "
@@ -407,10 +434,11 @@ def cmd_doctor(_args):
     except urllib.error.HTTPError as err:
         print(red("  El backend respondio HTTP %s%s" % (err.code, " (¿API key valida?)" if err.code in (401, 403) else "")))
         ok = False
-    except urllib.error.URLError as err:
-        print(red("  Sin conexion con el backend (%s)." % err.reason))
+    except CONN_ERRORS as err:
+        reason = getattr(err, "reason", err)
+        print(red("  Sin conexion con el backend (%s)." % reason))
         if cfg["backend"] == "local":
-            print(dim("  ¿Ollama esta corriendo? Ejecuta: 'ollama serve'"))
+            print(dim("  ¿Ollama esta corriendo? systemctl status ollama --no-pager"))
         ok = False
     print("")
     if ok:
