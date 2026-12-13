@@ -317,7 +317,7 @@ def cmd_ask(args):
     if extra:
         content += "\n\n--- CONTEXTO / EVIDENCIA (%s) ---\n%s" % (args.file or "stdin", extra)
     if not content.strip():
-        raise SystemExit(red("[!] No hay pregunta ni contexto. Usa 'ghost-ai ask "..."'."))
+        raise SystemExit(red("[!] No hay pregunta ni contexto. Usa 'ghost-ai ask \"...\"'."))
     chat(cfg, args.mode, content)
 
 
