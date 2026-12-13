@@ -10,7 +10,9 @@ LB_BINARY_FILESYSTEM="fat32"
 LB_APT_INDICES="true"
 
 # Set boot parameters
-LB_BOOTAPPEND_LIVE="boot=live components quiet splash"
+# username / user-fullname: Ghost OS branding (live-config boot params).
+# Live user: ghost / Ghost, password: live (live-config default).
+LB_BOOTAPPEND_LIVE="boot=live components quiet splash username=ghost user-fullname=Ghost"
 
 # Set boot parameters
 LB_BOOTAPPEND_INSTALL=""
@@ -62,7 +64,7 @@ LB_DEBIAN_INSTALLER_PRESEEDFILE=""
 LB_DEBIAN_INSTALLER_GUI="true"
 
 # Set hdd label
-LB_HDD_LABEL="DEBIAN_LIVE"
+LB_HDD_LABEL="GHOST_OS"
 
 # Set hdd filesystem size
 LB_HDD_SIZE="auto"
@@ -71,16 +73,16 @@ LB_HDD_SIZE="auto"
 LB_HDD_PARTITION_START=""
 
 # Set iso author
-LB_ISO_APPLICATION="Debian Live"
+LB_ISO_APPLICATION="Ghost OS - Purple Team Edition"
 
 # Set iso preparer
 LB_ISO_PREPARER="live-build @LB_VERSION@; https://salsa.debian.org/live-team/live-build"
 
 # Set iso publisher
-LB_ISO_PUBLISHER="Debian Live project; https://wiki.debian.org/DebianLive; debian-live@lists.debian.org"
+LB_ISO_PUBLISHER="Pedroskky / Cibertech-AI; https://github.com/Pedroskky/ghost-os"
 
 # Set iso volume (max 32 chars)
-LB_ISO_VOLUME="Debian testing @ISOVOLUME_TS@"
+LB_ISO_VOLUME="Ghost OS @ISOVOLUME_TS@"
 
 # Set jffs2 eraseblock size
 LB_JFFS2_ERASEBLOCK=""

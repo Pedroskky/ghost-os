@@ -1,0 +1,26 @@
+#!/bin/sh
+set -e
+
+# Ghost OS - branding of the generated bootloader menus.
+# lb binary_hooks runs this from inside binary/, AFTER grub.cfg and the
+# syslinux configs are generated and BEFORE binary_iso is built.
+#
+# The GRUB (UEFI) entry text "Live system" is hardcoded by live-build's
+# binary_grub_cfg generator, so it can only be rewritten post-generation.
+# Syslinux (BIOS) labels are already overridden via the
+# config/bootloaders/syslinux_common/*.cfg.in templates; the sed below is
+# a belt-and-braces fallback in case the template override ever drifts.
+
+for CFG in \
+	boot/grub/grub.cfg \
+	boot/grub/install.cfg \
+	boot/grub/theme.cfg \
+	boot/syslinux/live.cfg \
+	boot/syslinux/menu.cfg
+ do
+	if [ -f "${CFG}" ]; then
+		sed -i 's/Live system/Ghost OS/g' "${CFG}"
+	fi
+done
+
+echo "Ghost OS bootloader branding applied."

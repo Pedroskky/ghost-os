@@ -1,0 +1,39 @@
+#!/bin/sh
+set -e
+
+# Ghost OS - system-level branding inside the chroot.
+# - PRETTY_NAME / NAME in os-release (visible in neofetch, settings, etc.)
+#   ID stays "debian" so apt and tooling keep working untouched.
+# - Console banners /etc/issue and /etc/issue.net.
+# - Application menu entry for Ghost Intelligence (ghost-ai).
+
+OS_RELEASE=/usr/lib/os-release
+
+if [ -f "${OS_RELEASE}" ]; then
+	sed -i 's|^PRETTY_NAME=.*|PRETTY_NAME="Ghost OS (Purple Team Edition)"|' "${OS_RELEASE}"
+	sed -i 's|^NAME=.*|NAME="Ghost OS"|' "${OS_RELEASE}"
+fi
+
+# /etc/os-release must exist (Debian ships it as a symlink to /usr/lib)
+if [ ! -e /etc/os-release ] && [ -f "${OS_RELEASE}" ]; then
+	ln -s /usr/lib/os-release /etc/os-release
+fi
+
+printf 'Ghost OS (Purple Team Edition)\\n\\n' > /etc/issue
+printf 'Ghost OS (Purple Team Edition)\\n\\n' > /etc/issue.net
+
+# Menu entry: Ghost Intelligence
+mkdir -p /usr/share/applications
+cat > /usr/share/applications/ghost-ai.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Ghost Intelligence
+GenericName=AI Security Assistant
+Comment=ghost-ai - Asistente de ciberseguridad con modo local (privacy-first)
+Exec=xfce4-terminal --title="Ghost Intelligence" -e "sh -c 'ghost-ai; exec sh'"
+Icon=utilities-terminal
+Categories=System;Security;Utility;
+Terminal=false
+EOF
+
+echo "Ghost OS branding listo."
