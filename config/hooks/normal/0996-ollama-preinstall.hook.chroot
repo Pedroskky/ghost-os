@@ -17,6 +17,7 @@ OLLAMA_VERSION="0.40.22"
 OLLAMA_URL="https://github.com/ollama/ollama/releases/download/v${OLLAMA_VERSION}/ollama-linux-amd64.tar.zst"
 GHOST_MODEL="llama3.2:1b"
 MODELS_DIR="/usr/share/ghost-ai/models"
+OLLAMA_HOME="/var/lib/ollama"
 
 echo "[*] Instalando dependencias de extraccion..."
 apt-get install -y --no-install-recommends zstd curl ca-certificates >/dev/null
@@ -47,6 +48,13 @@ wait "${SERVE_PID}" 2>/dev/null || true
 echo "[*] Creando usuario de servicio y unidad systemd..."
 id -u ollama >/dev/null 2>&1 || \
 	useradd --system --user-group --no-create-home --shell /usr/sbin/nologin ollama
+
+# El servidor ollama escribe su clave de identidad en $HOME/.ollama/
+# (id_ed25519) al arrancar. Con un usuario de sistema sin home el
+# servicio moria en cada boot ("could not connect to ollama server").
+# Le damos un HOME escribible propio y apuntamos la unidad alli.
+mkdir -p "${OLLAMA_HOME}"
+chown -R ollama:ollama "${OLLAMA_HOME}"
 chown -R ollama:ollama "${MODELS_DIR}"
 
 cat > /etc/systemd/system/ollama.service <<EOF
@@ -58,6 +66,7 @@ After=network.target
 Type=simple
 User=ollama
 Group=ollama
+Environment=HOME=${OLLAMA_HOME}
 Environment=OLLAMA_MODELS=${MODELS_DIR}
 Environment=OLLAMA_HOST=127.0.0.1:11434
 ExecStart=/usr/local/bin/ollama serve
