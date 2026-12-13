@@ -63,6 +63,13 @@ jobs:
       - name: Build image (lb build)
         run: |
           set -o pipefail
+          # live-build >= 2024 requires the .build/config stage stamp that
+          # `lb config` creates. The repo commits config/ but not the hidden
+          # .build/ directory, so recreate the (empty) stamp exactly as
+          # `lb config` would - otherwise every chroot/binary stage aborts
+          # with "the following stage is required to be done first: config".
+          mkdir -p .build
+          touch .build/config
           sudo lb build 2>&1 | tee build.log
 
       - name: Collect, rename and hash ISO
