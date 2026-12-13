@@ -31,7 +31,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 CONFIG_DIR = os.path.expanduser("~/.config/ghost-ai")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
@@ -44,7 +44,7 @@ DEFAULT_CONFIG = {
     "language": "es",
     "local": {
         "base_url": "http://localhost:11434",
-        "model": "llama3.2",
+        "model": "llama3.2:1b",
     },
     "cloud": {
         "base_url": "https://api.openai.com/v1",
@@ -388,11 +388,15 @@ def cmd_doctor(_args):
             print("  Ollama en %s: %s" % (section["base_url"], green("[OK]")))
             if models:
                 print(dim("  Modelos instalados: " + ", ".join(models)))
-            match = any(m.split(":")[0] == section["model"] for m in models)
+            wanted = section["model"]
+            wanted_base = wanted.split(":")[0]
+            match = any(
+                m == wanted or m.split(":")[0] == wanted_base for m in models
+            )
             if match:
-                print("  Modelo '%s': %s" % (section["model"], green("[OK]")))
+                print("  Modelo '%s': %s" % (wanted, green("[OK]")))
             else:
-                print("  Modelo '%s': %s" % (section["model"], yellow("[FALTA] 'ollama pull %s'" % section["model"])))
+                print("  Modelo '%s': %s" % (wanted, yellow("[FALTA] 'ollama pull %s'" % wanted)))
                 ok = False
         else:
             headers = {}
