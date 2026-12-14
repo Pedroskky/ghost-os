@@ -1,0 +1,14 @@
+# --- VIRTUALBOX GUEST ADDITIONS (para probar la VM en Windows/Linux) ---
+# Portapapeles compartido bidireccional entre el host y la VM, y
+# auto-ajuste de resolucion al redimensionar la ventana.
+# Los modulos de kernel (vboxguest, vboxvideo) ya vienen dentro del
+# kernel de Debian; aqui solo va el userspace (VBoxClient + autostart
+# de sesion X, package virtualbox-guest-x11).
+#
+# Nota: estan en el area 'contrib' -> requiere LB_ARCHIVE_AREAS="main contrib"
+# en config/bootstrap (activado en la misma version).
+#
+# Recordatorio para el usuario (config de VirtualBox, lado host):
+#   Dispositivos -> Portapapeles compartido -> Bidireccional
+virtualbox-guest-utils
+virtualbox-guest-x11
