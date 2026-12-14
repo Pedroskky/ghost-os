@@ -12,6 +12,8 @@ Filosofia:
     la auditoria nunca salen del equipo. Ideal para trabajos bajo NDA.
   * Sin dependencias externas: solo biblioteca estandar de Python 3.
   * Modo nube opcional: compatible con cualquier API estilo OpenAI.
+  * Higiene de datos: en modo explain, la deteccion de firmas conocidas es
+    LOCAL y determinista; el modelo solo narra, no decide.
 
 Uso rapido:
   ghost-ai setup                                  # configurar backend
@@ -29,12 +31,13 @@ import argparse
 import http.client
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 CONFIG_DIR = os.path.expanduser("~/.config/ghost-ai")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
@@ -72,6 +75,78 @@ FALLBACK_PROMPT = (
 )
 
 USE_COLOR = sys.stdout.isatty()
+
+# -----------------------------------------------------------------------
+# Firmas de banners problematicos conocidos. Se aplican ANTES de consultar
+# al modelo, con regex sobre el texto crudo. Esto no reemplaza al modelo:
+# garantiza que los hallazgos criticos NUNCA se omitan ni se contradigan,
+# ni siquiera con un modelo de 1B que tiende a alucinar (inventar SO,
+# mezclar versiones entre servicios, declarar "sin vulnerabilidades").
+# Cada entrada: (patron_regex, titulo, detalle para el prompt).
+# -----------------------------------------------------------------------
+SIGNATURES = [
+    (r"vsftpd[^\d\n]*2\.3\.4",
+     "vsftpd 2.3.4: BACKDOOR CONOCIDO",
+     "cualquier login con ':)' como parte de la contrasena abre una shell "
+     "root en el puerto 6200. Exploit de Metasploit: "
+     "unix/ftp/vsftpd_234_backdoor."),
+    (r"openssh[^\d\n]*4\.\d+",
+     "OpenSSH 4.x: rama sin soporte (2006-2008)",
+     "multiples CVEs y enumeracion de usuarios; verificar con searchsploit "
+     "la version exacta."),
+    (r"apache[^\d\n]*2\.2\.\d+",
+     "Apache httpd 2.2.x: rama sin soporte",
+     "revisar modulos expuestos, directorios con ffuf/nikto y "
+     "configuraciones inseguras."),
+    (r"bind[^\d\n]*9\.[0-4]\.",
+     "BIND 9.0-9.4: version muy antigua",
+     "probar transferencia de zona (dig axfr) y recursor abierto."),
+    (r"samba\s*3\.0\.\d+|smbd\s*3\.x",
+     "Samba 3.x: verificar RCE 'username map script' (CVE-2007-2447)",
+     "nmap suele reportar 'Samba smbd 3.X - 4.X' sin version exacta; "
+     "obtenerla con enum4linux/smbclient. En Metasploitable es 3.0.20, "
+     "vulnerable a RCE por comando en el campo username."),
+    (r"distccd",
+     "distccd: RCE clasica (CVE-2004-2687)",
+     "si el puerto 3632 esta abierto permite ejecutar comandos sin auth."),
+    (r"unrealircd",
+     "UnrealIRCd: backdoor (CVE-2010-2075)",
+     "las versiones troyanizadas aceptan comandos SYSTEM desde el IRC."),
+    (r"bindshell|1524/tcp\s+open",
+     "Puerto 1524 'bindshell': shell sin autenticacion",
+     "en Metasploitable es una shell root directa: telnet <ip> 1524."),
+    (r"\b(512|513|514)/tcp\s+open",
+     "r-services (exec/login/shell, 512-514)",
+     "protocolos sin cifrar; probar rlogin/rexec y revisar .rhosts."),
+    (r"23/tcp\s+open",
+     "Telnet (23): credenciales viajan en claro",
+     "probar cuentas debiles (msfadmin:msfadmin es tipico en labs)."),
+    (r"21/tcp\s+open",
+     "FTP (21) expuesto",
+     "probar acceso anonimo (usuario 'anonymous') y el banner exacto."),
+    (r"6000/tcp\s+open",
+     "X11 (6000) abierto a la red",
+     "si no exige autenticacion permite capturar teclado/pantalla remotos."),
+    (r"2049/tcp\s+open",
+     "NFS (2049) expuesto",
+     "listar exports con showmount -e <ip>; buscar shares montables."),
+    (r"3306/tcp\s+open",
+     "MySQL/MariaDB (3306) expuesto",
+     "probar credenciales por defecto (root sin contrasena es tipico)."),
+    (r"5432/tcp\s+open",
+     "PostgreSQL (5432) expuesto",
+     "probar postgres:postgres y otras credenciales por defecto."),
+    (r"8009/tcp\s+open",
+     "AJP13 (8009): revisar Ghostcat (CVE-2020-1938)",
+     "si hay Tomcat detras (ej. 8180), testear lectura de ficheros via AJP."),
+    (r"1099/tcp\s+open",
+     "Java RMI (1099) expuesto",
+     "enumerar el registro RMI; superficie para deserializacion insegura."),
+    (r"\bmetasploitable\b",
+     "Hostname 'metasploitable': laboratorio intencionalmente vulnerable",
+     "Metasploitable 2 (Ubuntu 8.04); target clasico de practica "
+     "autorizada. NO es Windows ni un equipo de produccion."),
+]
 
 # Cualquier fallo de red que puede dejar caer una conexion con Ollama:
 # URLError (conexion rechazada, DNS), http.client.HTTPException (el server
@@ -141,7 +216,7 @@ def load_config():
     if os.environ.get("GHOST_AI_MODEL"):
         cfg[cfg["backend"]]["model"] = os.environ["GHOST_AI_MODEL"]
     if os.environ.get("GHOST_AI_BASE_URL"):
-        cfg[cfg["backend"]]["base_url"] = os.environ["GHOST_AI_BASE_URL"]
+        cfg[cfg["backend"]"]["base_url"] = os.environ["GHOST_AI_BASE_URL"]
     if os.environ.get("GHOST_AI_API_KEY"):
         cfg["cloud"]["api_key"] = os.environ["GHOST_AI_API_KEY"]
     return cfg
@@ -165,6 +240,24 @@ def load_prompt(mode):
         if content:
             return content
     return FALLBACK_PROMPT % (MODES.get(mode, mode),)
+
+
+# ------------------------------------------------------- firmas locales --
+
+def detect_signatures(text):
+    """Aplica las firmas conocidas al texto y devuelve [(titulo, detalle)]."""
+    found = []
+    seen = set()
+    for pattern, title, detail in SIGNATURES:
+        if title in seen:
+            continue
+        try:
+            if re.search(pattern, text, re.IGNORECASE):
+                found.append((title, detail))
+                seen.add(title)
+        except re.error:
+            continue
+    return found
 
 
 # ------------------------------------------------------------------- red --
@@ -319,6 +412,8 @@ def cmd_setup(_args):
         print(dim("Si aun no tienes Ollama instalado:"))
         print(dim("  curl -fsSL https://ollama.com/install.sh | sh"))
         print(dim("  ollama pull " + cfg["local"]["model"]))
+        print(dim("Con ~6 GB de RAM se recomienda 'llama3.2:3b' (~2 GB):"))
+        print(dim("  ollama pull llama3.2:3b"))
     else:
         base = input("URL base de la API [%s]: " % cfg["cloud"]["base_url"]).strip()
         if base:
@@ -357,9 +452,33 @@ def cmd_explain(args):
         raise SystemExit(
             red("[!] No hay entrada. Pipea la salida de una herramienta, ej.: nmap -sV obj | ghost-ai explain")
         )
+    # Deteccion local determinista: los hallazgos se imprimen SIEMPRE y se
+    # inyectan como hechos al modelo. Asi el modelo pequeno narra alrededor
+    # de la evidencia verificada, sin poder omitirla ni contradecirla.
+    findings = detect_signatures(data)
+    facts = ""
+    if findings:
+        print(dim("[*] Deteccion local: %d hallazgo(s) conocido(s) en la salida." % len(findings)))
+        lines = []
+        for title, detail in findings:
+            print(yellow("  [!] " + title))
+            lines.append("- %s: %s" % (title, detail))
+        print("")
+        facts = (
+            "FACTOS VERIFICADOS POR DETECCION LOCAL (reglas fijas; "
+            "tratalos como verdad absoluta y no los contradigas):\n"
+            + "\n".join(lines) + "\n\n"
+        )
     content = (
         "Analiza la siguiente salida de una herramienta de seguridad. "
-        "Sigue la estructura de tu modo '%s'.\n\n%s" % (args.mode, data)
+        "Sigue la estructura de tu modo '%s'.\n\n"
+        "INSTRUCCIONES DE EXACTITUD (obligatorias):\n"
+        "- Usa SOLO hechos presentes en la salida o en los factos verificados.\n"
+        "- Si la salida trae 'Service Info: OS:', ese es el sistema operativo; "
+        "nunca declares otro. Si no aparece, escribe 'SO: sin confirmar'.\n"
+        "- No inventes versiones ni CVEs que no esten en el texto o los factos.\n"
+        "- Pon primero lo critico: backdoors, RCE y credenciales por defecto.\n\n"
+        "%s--- SALIDA A ANALIZAR ---\n%s" % (args.mode, facts, data)
     )
     chat(cfg, args.mode, content)
 
@@ -426,6 +545,9 @@ def cmd_doctor(_args):
             else:
                 print("  Modelo '%s': %s" % (wanted, yellow("[FALTA] 'ollama pull %s'" % wanted)))
                 ok = False
+            has_3b = any(m.split(":")[0] == "llama3.2" and m.endswith("3b") for m in models)
+            if not has_3b:
+                print(dim("  Consejo: con ~6 GB de RAM, 'ollama pull llama3.2:3b' mejora mucho la calidad."))
         else:
             headers = {}
             if section.get("api_key"):
