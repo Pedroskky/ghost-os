@@ -15,6 +15,7 @@ Filosofia:
 
 Uso rapido:
   ghost-ai setup                                  # configurar backend
+  ghost-ai "quien eres"                           # atajo: 'ask' implicito
   ghost-ai ask "que riesgos ves" --mode recon --file nmap.txt
   sudo nmap -sV objetivo | ghost-ai explain       # explicar una salida
   ghost-ai report < notas.txt > reporte.md        # redactar reporte
@@ -33,7 +34,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 
 CONFIG_DIR = os.path.expanduser("~/.config/ghost-ai")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
@@ -477,7 +478,19 @@ def main():
     sub.add_parser("modes", help="listar especialidades").set_defaults(func=cmd_modes)
     sub.add_parser("doctor", help="diagnostico del entorno IA").set_defaults(func=cmd_doctor)
 
-    args = parser.parse_args()
+    # UX: si el primer argumento no es un subcomando conocido, se interpreta
+    # como una pregunta directa. 'ghost-ai "quien eres"' equivale a
+    # 'ghost-ai ask "quien eres"'. Los flags sueltos (-h, --version) se
+    # dejan intactos para que argparse los procese.
+    KNOWN_COMMANDS = (
+        "setup", "ask", "explain", "report", "modes", "doctor",
+        "-h", "--help", "--version",
+    )
+    argv = sys.argv[1:]
+    if argv and argv[0] not in KNOWN_COMMANDS and not argv[0].startswith("-"):
+        argv = ["ask"] + argv
+
+    args = parser.parse_args(argv)
     if not getattr(args, "func", None):
         banner()
         parser.print_help()
