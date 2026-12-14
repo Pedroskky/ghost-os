@@ -37,7 +37,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 
 CONFIG_DIR = os.path.expanduser("~/.config/ghost-ai")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
@@ -51,6 +51,14 @@ DEFAULT_CONFIG = {
     "local": {
         "base_url": "http://localhost:11434",
         "model": "llama3.2:1b",
+        # Timeout del POST a /api/chat en segundos. En CPU la primera
+        # inferencia con llama3.2:3b puede tardar varios minutos: carga
+        # del modelo en RAM + procesar todo el prompt antes de generar.
+        "timeout": 600,
+        # Contexto que pedimos a Ollama. Su default es 2048 tokens y
+        # RECORTA el prompt: con salidas de nmap grandes se perdia el
+        # system prompt y hasta los factos de la deteccion local.
+        "num_ctx": 8192,
     },
     "cloud": {
         "base_url": "https://api.openai.com/v1",
@@ -291,8 +299,16 @@ def call_backend(cfg, messages):
             "model": section["model"],
             "messages": messages,
             "stream": False,
+            # Que Ollama NO descargue el modelo de RAM a los 5 min (su
+            # default); esa recarga es la causa tipica de los timeouts.
+            "keep_alive": "30m",
+            "options": {
+                "num_ctx": int(section.get("num_ctx", 8192)),
+            },
         }
-        data = http_post_json(url, payload)
+        data = http_post_json(
+            url, payload, timeout=int(section.get("timeout", 600))
+        )
         return data.get("message", {}).get("content", "").strip()
 
     api_key = section.get("api_key", "")
@@ -361,6 +377,10 @@ def chat(cfg, mode, user_content):
                 print(red("    Estado del servicio: systemctl status ollama --no-pager"))
                 print(red("    ¿RAM suficiente? El modelo pide ~2 GB libres: free -h"))
                 print(red("    Prueba manual: 'ollama serve' en otra terminal y reintenta."))
+                print(red(
+                    "    En CPU la primera inferencia con 3b tarda 1-4 min; "
+                    "precarga con: ollama run %s 'ok'" % section["model"]
+                ))
             else:
                 print(red("[!] Error de conexion con el backend en la nube: %s" % reason))
             return
@@ -551,7 +571,7 @@ def cmd_doctor(_args):
         else:
             headers = {}
             if section.get("api_key"):
-                headers["Authorization"] = "Bearer " + section["api_key"]
+                headers = {"Authorization": "Bearer " + section["api_key"]}
             http_get_json(section["base_url"].rstrip("/") + "/models", headers=headers)
             print("  API en %s: %s" % (section["base_url"], green("[OK]")))
     except urllib.error.HTTPError as err:
