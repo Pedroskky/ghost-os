@@ -216,7 +216,7 @@ def load_config():
     if os.environ.get("GHOST_AI_MODEL"):
         cfg[cfg["backend"]]["model"] = os.environ["GHOST_AI_MODEL"]
     if os.environ.get("GHOST_AI_BASE_URL"):
-        cfg[cfg["backend"]"]["base_url"] = os.environ["GHOST_AI_BASE_URL"]
+        cfg[cfg["backend"]]["base_url"] = os.environ["GHOST_AI_BASE_URL"]
     if os.environ.get("GHOST_AI_API_KEY"):
         cfg["cloud"]["api_key"] = os.environ["GHOST_AI_API_KEY"]
     return cfg
